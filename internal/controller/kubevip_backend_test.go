@@ -19,14 +19,22 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	dynamicprefixiov1alpha1 "github.com/pkizzle/dynamic-prefix-operator/api/v1alpha1"
 )
 
 // testPoolPrefix is the delegation most of these cases start from.
@@ -359,5 +367,38 @@ func TestKubevipBackendIsSelectedForConfigMaps(t *testing.T) {
 	}
 	if !backend.namespaced() {
 		t.Error("the kube-vip ConfigMap is namespaced")
+	}
+}
+
+// The kube-vip Role is namespaced, and unstructured pools are read from the API
+// server rather than the cache, so a DynamicPrefix change has to find the
+// ConfigMap through a list in its own namespace.
+func TestKubevipPoolFoundWithoutClusterWideList(t *testing.T) {
+	scheme := newPoolBackendTestScheme(t)
+	cm := kubevipConfigMap(t, testKubevipKey, nil)
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cm).
+		WithInterceptorFuncs(interceptor.Funcs{
+			List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+				listOpts := (&client.ListOptions{}).ApplyOptions(opts)
+				if listOpts.Namespace == "" {
+					return apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "",
+						errors.New("cannot list configmaps at the cluster scope"))
+				}
+				return c.List(ctx, list, opts...)
+			},
+		}).Build()
+	r := &PoolSyncReconciler{
+		Client:           fakeClient,
+		Scheme:           scheme,
+		BackendGVKs:      []schema.GroupVersionKind{KubevipConfigMapGVK},
+		KubevipNamespace: cm.GetNamespace(),
+	}
+
+	dp := &dynamicprefixiov1alpha1.DynamicPrefix{}
+	dp.Name = testDynamicPrefixName
+	requests := r.findReferencingPools(context.Background(), dp)
+	want := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: cm.GetNamespace(), Name: cm.GetName()}}
+	if !slices.Contains(requests, want) {
+		t.Errorf("findReferencingPools() = %v, want it to enqueue %v", requests, want)
 	}
 }

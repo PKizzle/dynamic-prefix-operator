@@ -340,6 +340,7 @@ func main() {
 			Recorder:             eventRecorder,
 			BackendGVKs:          gvks,
 			PrefixListNamespaces: prefixListNS,
+			KubevipNamespace:     refNamespace(kubevipRef),
 		}).SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("unable to create PoolSync controller: %w", err)
 		}
@@ -465,6 +466,14 @@ func parseKubevipConfigMapRef(raw string) (*types.NamespacedName, error) {
 		return nil, fmt.Errorf("expected namespace/name")
 	}
 	return &types.NamespacedName{Namespace: namespace, Name: name}, nil
+}
+
+// refNamespace returns the reference's namespace, or "" when there is none.
+func refNamespace(ref *types.NamespacedName) string {
+	if ref == nil {
+		return ""
+	}
+	return ref.Namespace
 }
 
 // parseConfigMapBackends parses the --kubevip-configmap and

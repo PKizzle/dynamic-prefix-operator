@@ -55,6 +55,8 @@ type kubevipConfigMapBackend struct {
 	resourceGVK schema.GroupVersionKind
 	// excludedNamespaces belong to the prefix list backend.
 	excludedNamespaces []string
+	// namespace holds the ConfigMap; empty lists cluster-wide.
+	namespace string
 }
 
 func (b kubevipConfigMapBackend) name() string { return "kubevip-configmap" }
@@ -63,6 +65,10 @@ func (b kubevipConfigMapBackend) gvk() schema.GroupVersionKind { return b.resour
 
 // The kube-vip ConfigMap lives in a namespace, conventionally kube-system.
 func (b kubevipConfigMapBackend) namespaced() bool { return true }
+
+// Pools are read from the API server, not the cache, and the Role grants no
+// cluster-wide list.
+func (b kubevipConfigMapBackend) listNamespaces() []string { return []string{b.namespace} }
 
 func (b kubevipConfigMapBackend) handles(pool *unstructured.Unstructured) bool {
 	return !slices.Contains(b.excludedNamespaces, pool.GetNamespace())
