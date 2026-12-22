@@ -63,6 +63,18 @@ type poolBackend interface {
 	release(ctx context.Context, r *PoolSyncReconciler, pool *unstructured.Unstructured) (bool, error)
 }
 
+// poolFilter is implemented by backends that share a GVK with another backend
+// and manage only some of its objects.
+type poolFilter interface {
+	handles(pool *unstructured.Unstructured) bool
+}
+
+// namespaceLister is implemented by backends whose access is granted per
+// namespace, so their objects are listed in those namespaces only.
+type namespaceLister interface {
+	listNamespaces() []string
+}
+
 // releaseRecordedSlice removes from a list field exactly the entries named in an
 // ownership record, and drops the record. Entries the record does not name were
 // the user's and stay, including ones that merely resemble the operator's.
@@ -519,14 +531,24 @@ func newCalicoSibling(
 }
 
 func (r *PoolSyncReconciler) poolBackends() []poolBackend {
-	if len(r.BackendGVKs) > 0 {
-		return backendsForGVKs(r.BackendGVKs)
+	if len(r.BackendGVKs) == 0 && len(r.PrefixListNamespaces) == 0 {
+		return []poolBackend{
+			ciliumLoadBalancerIPPoolBackend{resourceGVK: r.lbIPPoolGVK()},
+			ciliumCIDRGroupBackend{resourceGVK: r.cidrGroupGVK()},
+		}
 	}
 
-	return []poolBackend{
-		ciliumLoadBalancerIPPoolBackend{resourceGVK: r.lbIPPoolGVK()},
-		ciliumCIDRGroupBackend{resourceGVK: r.cidrGroupGVK()},
+	backends := backendsForGVKs(r.BackendGVKs)
+	if len(r.PrefixListNamespaces) == 0 {
+		return backends
 	}
+	for i, backend := range backends {
+		if kubevip, ok := backend.(kubevipConfigMapBackend); ok {
+			kubevip.excludedNamespaces = r.PrefixListNamespaces
+			backends[i] = kubevip
+		}
+	}
+	return append(backends, prefixListConfigMapBackend{namespaces: r.PrefixListNamespaces})
 }
 
 func backendsForGVKs(gvks []schema.GroupVersionKind) []poolBackend {

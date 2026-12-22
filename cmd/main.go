@@ -91,6 +91,7 @@ func main() {
 	var serviceCacheLabelSelector string
 	var externalDNSTargetAnnotationKeys string
 	var kubevipConfigMap string
+	var prefixListNamespaces string
 	var crowdsecLAPI controller.CrowdSecLAPIConfig
 	var crowdsecDynamicPrefixes, crowdsecLAPIService string
 	var crowdsecMaxMarkers int
@@ -124,6 +125,9 @@ func main() {
 	flag.StringVar(&kubevipConfigMap, "kubevip-configmap", "",
 		"Manage the kube-vip cloud provider's pool ConfigMap, given as namespace/name, for example kube-system/kubevip. "+
 			"Empty disables the kube-vip backend, and the operator then needs no access to ConfigMaps at all.")
+	flag.StringVar(&prefixListNamespaces, "prefix-list-namespaces", "",
+		"Comma-separated namespaces whose annotated ConfigMaps get the prefixes as a list, one CIDR per line. "+
+			"Empty disables the prefix list backend.")
 	flag.StringVar(&crowdsecLAPI.URL, "crowdsec-lapi-url", "",
 		"CrowdSec Local API base URL. Setting it enables the CrowdSec allow markers for --crowdsec-dynamic-prefixes.")
 	flag.StringVar(&crowdsecDynamicPrefixes, "crowdsec-dynamic-prefixes", "",
@@ -214,9 +218,10 @@ func main() {
 		metricsServerOptions.KeyName = metricsCertKey
 	}
 
-	kubevipRef, err := parseKubevipConfigMapRef(kubevipConfigMap)
+	kubevipRef, prefixListNS, err := parseConfigMapBackends(kubevipConfigMap, prefixListNamespaces)
 	if err != nil {
-		setupLog.Error(err, "invalid kube-vip ConfigMap reference", "value", kubevipConfigMap)
+		setupLog.Error(err, "invalid ConfigMap backend configuration",
+			"kubevipConfigMap", kubevipConfigMap, "prefixListNamespaces", prefixListNamespaces)
 		os.Exit(1)
 	}
 
@@ -226,7 +231,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	cacheOptions, err := newCacheOptions(serviceCacheLabelSelector, kubevipRef, crowdsecServiceRef)
+	cacheOptions, err := newCacheOptions(serviceCacheLabelSelector, kubevipRef, prefixListNS, crowdsecServiceRef)
 	if err != nil {
 		setupLog.Error(err, "invalid service cache label selector", "selector", serviceCacheLabelSelector)
 		os.Exit(1)
@@ -330,10 +335,11 @@ func main() {
 	// setupPoolSyncController registers PoolSync for all discovered pool backends.
 	setupPoolSyncController := func(gvks []schema.GroupVersionKind) error {
 		if err := (&controller.PoolSyncReconciler{
-			Client:      mgr.GetClient(),
-			Scheme:      mgr.GetScheme(),
-			Recorder:    eventRecorder,
-			BackendGVKs: gvks,
+			Client:               mgr.GetClient(),
+			Scheme:               mgr.GetScheme(),
+			Recorder:             eventRecorder,
+			BackendGVKs:          gvks,
+			PrefixListNamespaces: prefixListNS,
 		}).SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("unable to create PoolSync controller: %w", err)
 		}
@@ -360,8 +366,9 @@ func main() {
 		poolBackendGVKs = append(poolBackendGVKs, controller.KubevipConfigMapGVK)
 	}
 
-	// Set up pool backends immediately or defer to background poller.
-	if len(poolBackendGVKs) > 0 {
+	// Set up pool backends immediately or defer to background poller. The
+	// prefix list backend, like kube-vip's, needs no discovery.
+	if hasPoolBackends(poolBackendGVKs, prefixListNS) {
 		if err := setupPoolSyncController(poolBackendGVKs); err != nil {
 			setupLog.Error(err, "unable to set up PoolSync controller")
 			os.Exit(1)
@@ -460,6 +467,48 @@ func parseKubevipConfigMapRef(raw string) (*types.NamespacedName, error) {
 	return &types.NamespacedName{Namespace: namespace, Name: name}, nil
 }
 
+// parseConfigMapBackends parses the --kubevip-configmap and
+// --prefix-list-namespaces values.
+func parseConfigMapBackends(kubevipConfigMap, prefixListNamespaces string) (*types.NamespacedName, []string, error) {
+	kubevipRef, err := parseKubevipConfigMapRef(kubevipConfigMap)
+	if err != nil {
+		return nil, nil, fmt.Errorf("--kubevip-configmap: %w", err)
+	}
+	namespaces, err := parsePrefixListNamespaces(prefixListNamespaces, kubevipRef)
+	if err != nil {
+		return nil, nil, fmt.Errorf("--prefix-list-namespaces: %w", err)
+	}
+	return kubevipRef, namespaces, nil
+}
+
+// hasPoolBackends reports whether the pool controller can start without
+// waiting for discovery.
+func hasPoolBackends(gvks []schema.GroupVersionKind, prefixListNamespaces []string) bool {
+	return len(gvks) > 0 || len(prefixListNamespaces) > 0
+}
+
+// parsePrefixListNamespaces parses the --prefix-list-namespaces value. The
+// kube-vip ConfigMap may not sit in one of them: both backends manage
+// ConfigMaps, and each claims its own by namespace.
+func parsePrefixListNamespaces(raw string, kubevipRef *types.NamespacedName) ([]string, error) {
+	var namespaces []string
+	for _, part := range strings.Split(raw, ",") {
+		namespace := strings.TrimSpace(part)
+		if namespace == "" || slices.Contains(namespaces, namespace) {
+			continue
+		}
+		if errs := validation.IsDNS1123Label(namespace); len(errs) > 0 {
+			return nil, fmt.Errorf("%q is not a namespace name: %s", namespace, strings.Join(errs, "; "))
+		}
+		if kubevipRef != nil && kubevipRef.Namespace == namespace {
+			return nil, fmt.Errorf("namespace %s also holds the kube-vip ConfigMap; "+
+				"keep the prefix list ConfigMaps in another namespace", namespace)
+		}
+		namespaces = append(namespaces, namespace)
+	}
+	return namespaces, nil
+}
+
 // setupCrowdSecMarkers registers the CrowdSec marker controller when a LAPI
 // URL is configured.
 func setupCrowdSecMarkers(
@@ -502,11 +551,12 @@ func setupCrowdSecMarkers(
 }
 
 // newCacheOptions scopes the Service informer to the label selector, when one
-// is given, the ConfigMap informer to the kube-vip pool ConfigMap, when the
-// kube-vip backend is enabled, and the EndpointSlice informer to the CrowdSec
+// is given, the ConfigMap informer to the kube-vip pool ConfigMap and the
+// prefix list namespaces, when those backends are enabled, and the EndpointSlice informer to the CrowdSec
 // LAPI Service, when one is named.
 func newCacheOptions(
-	serviceSelector string, kubevipRef, crowdsecServiceRef *types.NamespacedName,
+	serviceSelector string, kubevipRef *types.NamespacedName, prefixListNamespaces []string,
+	crowdsecServiceRef *types.NamespacedName,
 ) (cache.Options, error) {
 	cacheOptions := cache.Options{}
 	if serviceSelector != "" {
@@ -521,22 +571,30 @@ func newCacheOptions(
 		setupLog.Info("restricting Service informer cache", "selector", serviceSelector)
 	}
 
+	configMapNamespaces := map[string]cache.Config{}
 	if kubevipRef != nil {
 		// Scope the informer to the one ConfigMap named. Every cluster has
 		// ConfigMaps, many of them large, and caching all of them to watch one
 		// pool would cost more memory than the rest of the operator.
-		if cacheOptions.ByObject == nil {
-			cacheOptions.ByObject = map[client.Object]cache.ByObject{}
-		}
-		cacheOptions.ByObject[&corev1.ConfigMap{}] = cache.ByObject{
-			Namespaces: map[string]cache.Config{
-				kubevipRef.Namespace: {
-					FieldSelector: fields.OneTermEqualSelector("metadata.name", kubevipRef.Name),
-				},
-			},
+		configMapNamespaces[kubevipRef.Namespace] = cache.Config{
+			FieldSelector: fields.OneTermEqualSelector("metadata.name", kubevipRef.Name),
 		}
 		setupLog.Info("managing the kube-vip pool ConfigMap",
 			"namespace", kubevipRef.Namespace, "name", kubevipRef.Name)
+	}
+	if len(prefixListNamespaces) > 0 {
+		// Whole namespaces: the ConfigMaps are chosen by annotation, which no
+		// selector can express. The Role is limited to the same namespaces.
+		for _, namespace := range prefixListNamespaces {
+			configMapNamespaces[namespace] = cache.Config{}
+		}
+		setupLog.Info("managing prefix list ConfigMaps", "namespaces", prefixListNamespaces)
+	}
+	if len(configMapNamespaces) > 0 {
+		if cacheOptions.ByObject == nil {
+			cacheOptions.ByObject = map[client.Object]cache.ByObject{}
+		}
+		cacheOptions.ByObject[&corev1.ConfigMap{}] = cache.ByObject{Namespaces: configMapNamespaces}
 	}
 
 	if crowdsecServiceRef != nil {

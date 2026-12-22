@@ -24,6 +24,7 @@ import (
 	"strings"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 )
 
@@ -91,5 +92,25 @@ func TestParseAnnotationKeyListRejectsUnusableValues(t *testing.T) {
 		if _, err := parseAnnotationKeyList(raw); err == nil {
 			t.Fatalf("expected %q to be rejected", raw)
 		}
+	}
+}
+
+func TestParsePrefixListNamespaces(t *testing.T) {
+	got, err := parsePrefixListNamespaces(" network, ,dmz,network", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := []string{"network", "dmz"}; !slices.Equal(got, want) {
+		t.Fatalf("namespaces = %q, want %q", got, want)
+	}
+	if got, err := parsePrefixListNamespaces("", nil); err != nil || got != nil {
+		t.Fatalf("empty value = %q, %v; want disabled", got, err)
+	}
+	if _, err := parsePrefixListNamespaces("Not_A_Namespace", nil); err == nil {
+		t.Fatal("expected an invalid namespace name to be rejected")
+	}
+	kubevip := &types.NamespacedName{Namespace: "kube-system", Name: "kubevip"}
+	if _, err := parsePrefixListNamespaces("network,kube-system", kubevip); err == nil {
+		t.Fatal("expected the kube-vip ConfigMap's namespace to be rejected")
 	}
 }

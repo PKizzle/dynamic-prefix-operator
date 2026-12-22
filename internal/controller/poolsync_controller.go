@@ -52,6 +52,9 @@ const (
 	// AnnotationKubevipKey names which key of the kube-vip pool ConfigMap this
 	// binding manages, e.g. "cidr-global" or "range-production".
 	AnnotationKubevipKey = "dynamic-prefix.io/kubevip-key"
+	// AnnotationPrefixListKey names which data key of a prefix list ConfigMap
+	// this binding manages, e.g. "lan-ipv6.lst".
+	AnnotationPrefixListKey = "dynamic-prefix.io/prefix-list-key"
 
 	// AnnotationLastSync is the timestamp set by operator after update.
 	AnnotationLastSync = "dynamic-prefix.io/last-sync"
@@ -103,6 +106,9 @@ type PoolSyncReconciler struct {
 	// BackendGVKs holds discovered pool backend resources. If empty, the reconciler
 	// falls back to the default Cilium resources for tests and backward compatibility.
 	BackendGVKs []schema.GroupVersionKind
+	// PrefixListNamespaces enables the prefix list ConfigMap backend for the
+	// ConfigMaps in these namespaces.
+	PrefixListNamespaces []string
 
 	// poolState aggregates per-pool sync outcomes into the PoolsSynced condition
 	// on each DynamicPrefix.
@@ -324,6 +330,7 @@ func (r *PoolSyncReconciler) releasePool(
 		AnnotationManagedAddresses,
 		AnnotationManagedCIDR,
 		AnnotationManagedKubevipEntries,
+		AnnotationManagedPrefixListEntries,
 		AnnotationLastSync,
 	} {
 		if _, ok := annotations[key]; ok {
@@ -383,6 +390,9 @@ func (r *PoolSyncReconciler) getPools(ctx context.Context, name types.Namespaced
 			if client.IgnoreNotFound(err) != nil {
 				lastErr = err
 			}
+			continue
+		}
+		if f, ok := backend.(poolFilter); ok && !f.handles(pool) {
 			continue
 		}
 		matches = append(matches, poolMatch{pool: pool, backend: backend})
@@ -844,7 +854,13 @@ func (r *PoolSyncReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("poolsync").
 		For(primary, builder.WithPredicates(hasAnnotation))
 
+	watched := map[schema.GroupVersionKind]bool{backends[0].gvk(): true}
 	for _, backend := range backends[1:] {
+		// The ConfigMap backends share a GVK; one watch serves both.
+		if watched[backend.gvk()] {
+			continue
+		}
+		watched[backend.gvk()] = true
 		obj := &unstructured.Unstructured{}
 		obj.SetGroupVersionKind(backend.gvk())
 		controllerBuilder = controllerBuilder.
@@ -873,10 +889,20 @@ func (r *PoolSyncReconciler) findReferencingPools(ctx context.Context, obj clien
 	var requests []reconcile.Request
 
 	for _, backend := range r.poolBackends() {
-		poolList := &unstructured.UnstructuredList{}
-		poolList.SetGroupVersionKind(ListGVK(backend.gvk()))
+		// A namespaced Role grants no cluster-wide list, so such a backend is
+		// listed namespace by namespace.
+		namespaces := []string{""}
+		if l, ok := backend.(namespaceLister); ok {
+			namespaces = l.listNamespaces()
+		}
+		for _, namespace := range namespaces {
+			poolList := &unstructured.UnstructuredList{}
+			poolList.SetGroupVersionKind(ListGVK(backend.gvk()))
 
-		if err := r.List(ctx, poolList); err == nil {
+			if err := r.List(ctx, poolList, client.InNamespace(namespace)); err != nil {
+				log.V(1).Info("Failed to list pool backend resources", "backend", backend.name(), "error", err)
+				continue
+			}
 			for _, pool := range poolList.Items {
 				if annotations := pool.GetAnnotations(); annotations != nil {
 					if annotations[AnnotationName] == dp.Name {
@@ -889,8 +915,6 @@ func (r *PoolSyncReconciler) findReferencingPools(ctx context.Context, obj clien
 					}
 				}
 			}
-		} else {
-			log.V(1).Info("Failed to list pool backend resources", "backend", backend.name(), "error", err)
 		}
 	}
 

@@ -129,6 +129,8 @@ ServiceAccount must hold it, or scrapes are denied with 403. Set
 | `kubevip.enabled` | Manage the kube-vip cloud provider's pool ConfigMap. Grants a namespaced Role over ConfigMaps in `kubevip.configMap.namespace` | `false` |
 | `kubevip.configMap.namespace` | Namespace holding the kube-vip pool ConfigMap | `kube-system` |
 | `kubevip.configMap.name` | Name of the kube-vip pool ConfigMap | `kubevip` |
+| `prefixList.enabled` | Write the prefixes, one CIDR per line, into annotated ConfigMaps. Grants a namespaced Role over ConfigMaps in each of `prefixList.namespaces` | `false` |
+| `prefixList.namespaces` | Namespaces whose ConfigMaps the operator may write; not `kubevip.configMap.namespace` | `[]` |
 | `crowdsec.enabled` | Keep CrowdSec LAPI allow markers for the trusted prefixes. The credential is full LAPI decision write access | `false` |
 | `crowdsec.lapiURL` | LAPI base URL | `""` |
 | `crowdsec.dynamicPrefixes` | DynamicPrefix names whose current and draining prefixes get a marker | `[]` |

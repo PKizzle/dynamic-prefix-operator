@@ -444,6 +444,8 @@ guessing from the address shape.
 | `dynamic-prefix.io/managed-blocks` | Cilium pools | The blocks last written to `spec.blocks` |
 | `dynamic-prefix.io/managed-cidrs` | CIDR groups | The CIDRs last written to `spec.externalCIDRs` |
 | `dynamic-prefix.io/managed-addresses` | MetalLB pools | The entries last written to `spec.addresses` |
+| `dynamic-prefix.io/managed-kubevip-entries` | kube-vip ConfigMap | The entries last written to the annotated pool key |
+| `dynamic-prefix.io/managed-prefix-list-entries` | Prefix list ConfigMaps | The CIDRs last written to the annotated key |
 | `dynamic-prefix.io/last-sync` | Both | Timestamp of the last change the operator made |
 | `dynamic-prefix.io/l2-announce-nudge` | Services | Fingerprint of the assigned addresses the [L2 announcer nudge](#cilium-l2-announcer-nudge) last forced Cilium to re-read |
 
@@ -541,6 +543,7 @@ There are three ways to handle an untrusted link, and they combine:
 - **MetalLB IPAddressPool** — for MetalLB LoadBalancer pools (`spec.addresses` with CIDR or start-end entries)
 - **Calico IPPool** — for Calico LoadBalancer IPAM (`spec.cidr`; address ranges must align to one exact CIDR)
 - **kube-vip pool ConfigMap** — for the kube-vip cloud provider (one `cidr-*` or `range-*` key; opt-in, see below)
+- **Prefix list ConfigMap** — one CIDR per line in one key, for software that reads an allow list from a file (opt-in, see below)
 
 ### Backend Notes
 
@@ -551,6 +554,7 @@ There are three ways to handle an untrusted link, and they combine:
 | MetalLB | `IPAddressPool` | Precise `start-end` entries | CIDR entries | `L2Advertisement`/`BGPAdvertisement` remain user-managed |
 | Calico | `IPPool` | Exact CIDR-aligned ranges only | `spec.cidr` | Requires Calico LoadBalancer IPAM and, for BGP, user-managed `BGPConfiguration` |
 | kube-vip | pool `ConfigMap` | `range-*` keys take `start-end`; `cidr-*` keys need CIDR-aligned ranges | CIDR or range entries | Off by default. Set `kubevip.enabled=true` (or pass `--kubevip-configmap=<ns>/<name>`) and annotate the ConfigMap with `dynamic-prefix.io/kubevip-key` |
+| Prefix list | any `ConfigMap` | Approximate containing CIDR | CIDR lines | Off by default. Set `prefixList.enabled=true` and `prefixList.namespaces` (or pass `--prefix-list-namespaces=<ns>,...`) and annotate the ConfigMap with `dynamic-prefix.io/prefix-list-key` |
 
 ### kube-vip
 
@@ -601,6 +605,58 @@ changes for existing installs. During a rotation the annotation carries the
 current address and the historical ones; check that your kube-vip version
 announces all of them before relying on the drain window, or use simple mode,
 which is unaffected.
+
+### Prefix list ConfigMaps
+
+Some software reads an allow list from a file rather than from a Kubernetes
+resource: an HAProxy pattern file loaded with `-f`, for example. The prefix
+list backend writes the current and draining prefixes into one key of a
+ConfigMap, one canonical CIDR per line with a trailing newline, so the
+ConfigMap can be mounted or handed to a controller that turns keys into files.
+Like a CiliumCIDRGroup, `dynamic-prefix.io/subnet` selects a subnet and
+`dynamic-prefix.io/address-range` contributes the range's containing CIDR;
+without either the whole prefix is written.
+
+Enabling it grants the operator write access to ConfigMaps in the listed
+namespaces, through one namespaced Role each, so it is off by default. The
+kube-vip ConfigMap's namespace cannot be one of them.
+
+```yaml
+# values.yaml
+prefixList:
+  enabled: true
+  namespaces:
+    - network
+```
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lan-prefixes
+  namespace: network
+  annotations:
+    dynamic-prefix.io/name: home-ipv6
+    # Which key to manage. Required: it becomes a file name for the reader.
+    dynamic-prefix.io/prefix-list-key: lan-ipv6.lst
+data:
+  # The operator adds its CIDRs below the lines already there and leaves
+  # those lines, comments included, alone.
+  lan-ipv6.lst: |
+    # LAN prefixes
+    fd00:10::/64
+```
+
+- Lines the operator did not write are preserved in place, including comments.
+  A CIDR you list yourself is never claimed, even when the operator would
+  write the same one.
+- Only valid CIDRs are written. A configuration that does not yield one fails
+  the sync with a `PoolSyncFailed` event and leaves the key as it was.
+- The ConfigMap is only updated when its content changes, so a reader that
+  reloads on every change does not reload on a resync.
+- The key stays when it becomes empty, since a reader that loads it as a file
+  fails on a missing file. Removing `dynamic-prefix.io/name` removes the
+  operator's lines and keeps the rest.
 
 ## CrowdSec LAN allow markers
 
@@ -782,8 +838,8 @@ status:
 ## Requirements
 
 - Kubernetes 1.28+
-- At least one supported pool backend: Cilium, MetalLB or Calico CRDs, or the
-  kube-vip cloud provider's pool ConfigMap
+- At least one supported pool backend: Cilium, MetalLB or Calico CRDs, the
+  kube-vip cloud provider's pool ConfigMap, or a prefix list ConfigMap
 - `hostNetwork: true` for the operator pod. Both acquisition methods read the
   uplink directly: advertisements arrive on the host's interfaces, and the
   DHCPv6-PD client sources from the host interface's link-local address. This is
