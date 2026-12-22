@@ -454,7 +454,7 @@ Minimal permissions:
    operator's entries rather than accumulating them
 7. Document annotation usage and backend-specific caveats
 
-Current pool backends include Cilium `CiliumLoadBalancerIPPool`, Cilium `CiliumCIDRGroup`, MetalLB `IPAddressPool`, Calico `IPPool`, and the kube-vip cloud provider's pool `ConfigMap`.
+Current pool backends include Cilium `CiliumLoadBalancerIPPool`, Cilium `CiliumCIDRGroup`, MetalLB `IPAddressPool`, Calico `IPPool`, the kube-vip cloud provider's pool `ConfigMap`, and prefix list `ConfigMap`s.
 
 **Core types are the exception to steps 3 and 5.** The kube-vip backend manages
 a `ConfigMap`, which exists in every cluster, so there is nothing to discover
@@ -463,6 +463,14 @@ every deployment. It is enabled by naming the object with `--kubevip-configmap`,
 which also scopes the informer to it, and its RBAC is a namespaced Role rendered
 only when the backend is on rather than a rule in the generated ClusterRole. A
 backend for another core type should follow the same shape.
+
+The prefix list backend follows it with whole namespaces instead of one
+object (`--prefix-list-namespaces`, one Role per namespace), because its
+ConfigMaps are chosen by annotation. It shares the `ConfigMap` GVK with the
+kube-vip backend, so both implement `handles` to claim their objects by
+namespace, share one watch, and the prefix list backend is listed per
+namespace on DynamicPrefix changes; startup rejects a kube-vip ConfigMap in a
+prefix list namespace.
 
 ### Adding New Prefix Sources
 

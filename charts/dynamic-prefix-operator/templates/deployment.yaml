@@ -72,6 +72,12 @@ spec:
             {{- if .Values.kubevip.enabled }}
             - --kubevip-configmap={{ .Values.kubevip.configMap.namespace }}/{{ .Values.kubevip.configMap.name }}
             {{- end }}
+            {{- if .Values.prefixList.enabled }}
+            {{- if not .Values.prefixList.namespaces }}
+            {{- fail "prefixList.enabled needs at least one namespace in prefixList.namespaces" }}
+            {{- end }}
+            - {{ printf "--prefix-list-namespaces=%s" (join "," .Values.prefixList.namespaces) | quote }}
+            {{- end }}
             {{- with .Values.crowdsec }}
             {{- if .enabled }}
             {{- $password := .passwordSecret.name }}

@@ -103,6 +103,10 @@ const (
 	// on which key it is, and "managed-cidrs" and "managed-cidr" are already
 	// one character apart and mean different things on different backends.
 	AnnotationManagedKubevipEntries = "dynamic-prefix.io/managed-kubevip-entries"
+
+	// AnnotationManagedPrefixListEntries records the CIDRs the operator last
+	// wrote into one key of a prefix list ConfigMap.
+	AnnotationManagedPrefixListEntries = "dynamic-prefix.io/managed-prefix-list-entries"
 )
 
 // ownershipRecord is the set of entries the operator wrote on its previous pass.
@@ -248,6 +252,7 @@ func hasOwnershipRecord(annotations map[string]string) bool {
 		AnnotationManagedCIDR,
 		AnnotationManagedAddresses,
 		AnnotationManagedKubevipEntries,
+		AnnotationManagedPrefixListEntries,
 	} {
 		if _, ok := annotations[key]; ok {
 			return true

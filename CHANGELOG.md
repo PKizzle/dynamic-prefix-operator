@@ -4,6 +4,23 @@ All notable changes to the `PKizzle/dynamic-prefix-operator` fork are documented
 
 This changelog follows the fork's published GitHub releases and does not align with upstream's releases.
 
+## Unreleased
+
+### Added
+
+- Prefix list ConfigMaps: with `prefixList.enabled` and
+  `prefixList.namespaces` (flag `--prefix-list-namespaces`), the operator
+  writes the current and draining prefixes into one key of each ConfigMap
+  annotated with `dynamic-prefix.io/name` and
+  `dynamic-prefix.io/prefix-list-key`, one canonical CIDR per line, for
+  software that reads an allow list from a file, such as an HAProxy pattern
+  file. Subnet and address-range annotations work as for CiliumCIDRGroups.
+  Lines the operator did not write, comments included, are kept; only valid
+  CIDRs are written; the ConfigMap is updated only when its content changes;
+  removing `dynamic-prefix.io/name` removes the operator's lines and keeps the
+  key. The chart grants a namespaced Role per listed namespace. Off by
+  default. See "Prefix list ConfigMaps" in the README.
+
 ## v0.0.23 - 2026-11-09
 
 Historical prefixes leave when their valid lifetime ends.

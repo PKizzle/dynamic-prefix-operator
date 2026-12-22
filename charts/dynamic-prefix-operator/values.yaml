@@ -159,6 +159,20 @@ kubevip:
     name: kubevip
 
 # ==============================================================================
+# Prefix list ConfigMaps
+# ==============================================================================
+prefixList:
+  # -- Write the prefixes, one CIDR per line, into one key of annotated
+  # ConfigMaps, for software that reads an allow list from a file. Off by
+  # default: enabling it grants the operator write access to ConfigMaps in the
+  # namespaces below. Bind a ConfigMap by annotating it with
+  # dynamic-prefix.io/name and dynamic-prefix.io/prefix-list-key.
+  enabled: false
+  # -- Namespaces whose ConfigMaps the operator may write. Must not include
+  # kubevip.configMap.namespace when both are enabled.
+  namespaces: []
+
+# ==============================================================================
 # CrowdSec LAPI allow markers
 # ==============================================================================
 crowdsec:
