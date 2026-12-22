@@ -4,6 +4,16 @@ All notable changes to the `PKizzle/dynamic-prefix-operator` fork are documented
 
 This changelog follows the fork's published GitHub releases and does not align with upstream's releases.
 
+## Unreleased
+
+### Fixed
+
+- Built with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix the
+  `net/http`, HTTP/2, `mime/multipart` and `encoding/json` advisories
+  GO-2026-6859, GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049,
+  GO-2026-7051 and GO-2026-7052, and with OpenTelemetry v1.47.0
+  (GO-2026-6974).
+
 ## v0.0.23 - 2026-11-09
 
 Historical prefixes leave when their valid lifetime ends.
