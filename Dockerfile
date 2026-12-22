@@ -3,7 +3,7 @@
 # Both base images are pinned by digest as well as tag. A tag is a mutable
 # pointer, so an unpinned build is not reproducible and silently follows
 # whatever the publisher moved it to; dependabot keeps the digests current.
-FROM golang:1.27.3@sha256:c292963ad0e5f51e843c726edc204a4e4c26a859ba1e4d736d91028aa3633048 AS builder
+FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS builder
 ARG TARGETOS
 ARG TARGETARCH
 
