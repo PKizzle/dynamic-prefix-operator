@@ -5,9 +5,8 @@ name: Backfill Release
 # Release, so its chart archive never reaches the Pages index and
 # `helm repo update` cannot see the version.
 #
-# Run manually from the Actions tab. Remove this workflow once the affected
-# tags are published; the Release workflow gates on the changelog before it
-# publishes anything, so a tag cannot reach this state again.
+# Run manually from the Actions tab. It runs from the default branch, so a fix
+# to a publishing step here also reaches a tag whose own workflow lacks it.
 
 on:
   workflow_dispatch:
@@ -199,9 +198,27 @@ jobs:
 
       # The failed run pushed this chart before it stopped, so this normally
       # rewrites identical content built from the same tag.
+      #
+      # GHCR can answer 404 to the tag request for a manifest it has just
+      # accepted. The push is idempotent, so a retry only applies the tag; the
+      # final lookup confirms the tag exists.
       - name: Push Helm chart to OCI registry
+        env:
+          VERSION: ${{ inputs.tag }}
+          CHART_REPO: oci://${{ env.REGISTRY }}/${{ steps.repository_owner.outputs.lowercase }}/dynamic-prefix-operator/helm
         run: |
-          helm push dynamic-prefix-operator-${{ inputs.tag }}.tgz oci://${{ env.REGISTRY }}/${{ steps.repository_owner.outputs.lowercase }}/dynamic-prefix-operator/helm
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if helm push "dynamic-prefix-operator-${VERSION}.tgz" "$CHART_REPO"; then
+              break
+            fi
+            if [[ "$attempt" == 5 ]]; then
+              echo "::error::helm push failed five times"
+              exit 1
+            fi
+            sleep $((attempt * 15))
+          done
+          helm show chart "${CHART_REPO}/dynamic-prefix-operator" --version "$VERSION" >/dev/null
 
       - name: Generate release notes
         run: |
