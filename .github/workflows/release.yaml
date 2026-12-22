@@ -212,9 +212,26 @@ jobs:
         id: repository_owner
         run: echo "lowercase=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
+      # GHCR can answer 404 to the tag request for a manifest it has just
+      # accepted. The push is idempotent, so a retry only applies the tag; the
+      # final lookup confirms the tag exists.
       - name: Push Helm chart to OCI registry
+        env:
+          VERSION: ${{ github.ref_name }}
+          CHART_REPO: oci://${{ env.REGISTRY }}/${{ steps.repository_owner.outputs.lowercase }}/dynamic-prefix-operator/helm
         run: |
-          helm push dynamic-prefix-operator-${{ github.ref_name }}.tgz oci://${{ env.REGISTRY }}/${{ steps.repository_owner.outputs.lowercase }}/dynamic-prefix-operator/helm
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if helm push "dynamic-prefix-operator-${VERSION}.tgz" "$CHART_REPO"; then
+              break
+            fi
+            if [[ "$attempt" == 5 ]]; then
+              echo "::error::helm push failed five times"
+              exit 1
+            fi
+            sleep $((attempt * 15))
+          done
+          helm show chart "${CHART_REPO}/dynamic-prefix-operator" --version "$VERSION" >/dev/null
 
       - name: Generate release notes
         id: notes
