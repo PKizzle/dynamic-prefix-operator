@@ -4,6 +4,18 @@ All notable changes to the `PKizzle/dynamic-prefix-operator` fork are documented
 
 This changelog follows the fork's published GitHub releases and does not align with upstream's releases.
 
+## v0.0.25 - 2026-12-23
+
+A prefix change reaches the kube-vip pool ConfigMap right away.
+
+### Fixed
+
+- kube-vip backend: a prefix change now updates the pool ConfigMap at once.
+  The operator looked for the ConfigMap across the whole cluster, which its
+  namespaced Role does not allow, so the pool kept the old prefix until
+  something else triggered a sync. It now looks only in the namespace given by
+  `kubevip.configMap.namespace` (flag `--kubevip-configmap`).
+
 ## v0.0.24 - 2026-12-22
 
 Prefix list ConfigMaps for software that reads an allow list from a file.
