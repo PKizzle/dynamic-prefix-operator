@@ -539,14 +539,15 @@ func (r *PoolSyncReconciler) poolBackends() []poolBackend {
 	}
 
 	backends := backendsForGVKs(r.BackendGVKs)
-	if len(r.PrefixListNamespaces) == 0 {
-		return backends
-	}
 	for i, backend := range backends {
 		if kubevip, ok := backend.(kubevipConfigMapBackend); ok {
+			kubevip.namespace = r.KubevipNamespace
 			kubevip.excludedNamespaces = r.PrefixListNamespaces
 			backends[i] = kubevip
 		}
+	}
+	if len(r.PrefixListNamespaces) == 0 {
+		return backends
 	}
 	return append(backends, prefixListConfigMapBackend{namespaces: r.PrefixListNamespaces})
 }

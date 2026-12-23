@@ -109,6 +109,9 @@ type PoolSyncReconciler struct {
 	// PrefixListNamespaces enables the prefix list ConfigMap backend for the
 	// ConfigMaps in these namespaces.
 	PrefixListNamespaces []string
+	// KubevipNamespace holds the kube-vip pool ConfigMap. Its Role is granted
+	// there only, so the backend lists ConfigMaps in that namespace.
+	KubevipNamespace string
 
 	// poolState aggregates per-pool sync outcomes into the PoolsSynced condition
 	// on each DynamicPrefix.
