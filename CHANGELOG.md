@@ -4,6 +4,16 @@ All notable changes to the `PKizzle/dynamic-prefix-operator` fork are documented
 
 This changelog follows the fork's published GitHub releases and does not align with upstream's releases.
 
+## v0.0.26 - 2026-12-24
+
+The leader lease causes half as many writes to etcd.
+
+### Changed
+
+- Leader election: the leader renews its lease every 4 seconds instead of
+  every 2. The lease still lasts 15 seconds. After a crash, a standby replica
+  can take a few seconds longer to take over.
+
 ## v0.0.25 - 2026-12-23
 
 A prefix change reaches the kube-vip pool ConfigMap right away.
