@@ -248,8 +248,10 @@ func main() {
 		LeaderElection:         enableLeaderElection,
 		LeaderElectionID:       leaderElectionID,
 		// The leader writes its Lease, and so etcd, once per retry period. The lease duration
-		// (15s) and renew deadline (10s) stay at controller-runtime's defaults.
-		RetryPeriod: ptr.To(5 * time.Second),
+		// (15s) and renew deadline (10s) stay at controller-runtime's defaults. Keep the period
+		// below 5s: a cut-off leader stops one period plus the renew deadline after its last
+		// renewal, which has to come before the lease expires.
+		RetryPeriod: ptr.To(4 * time.Second),
 		// Safe because the process exits as soon as mgr.Start returns. A standby takes over
 		// within a few seconds of a shutdown instead of waiting for the lease to expire.
 		LeaderElectionReleaseOnCancel: true,
