@@ -37,7 +37,7 @@ annotations:
   # not have yet fails scanning with "image not found".
   artifacthub.io/images: |
     - name: manager
-      image: ghcr.io/jr42/dynamic-prefix-operator:{{VERSION}}
+      image: ghcr.io/pkizzle/dynamic-prefix-operator:{{VERSION}}
   artifacthub.io/crds: |
     - kind: DynamicPrefix
       version: v1alpha1

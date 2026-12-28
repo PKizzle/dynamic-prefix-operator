@@ -9,6 +9,10 @@ below are kept as written, so "upstream" and links in them mean the fork's view.
 
 ## Unreleased
 
+## v0.1.1-pkizzle.1 - 2026-12-28
+
+Fork release of upstream v0.1.0 plus the configurable leader election timings.
+
 - The leader election timings are configurable, with
   `--leader-elect-lease-duration`, `--leader-elect-renew-deadline` and
   `--leader-elect-retry-period`, or `config.leaderElection` in the chart. The
