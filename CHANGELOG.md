@@ -9,7 +9,7 @@ below are kept as written, so "upstream" and links in them mean the fork's view.
 
 ## Unreleased
 
-## v0.1.1-pkizzle.1 - 2026-12-28
+## v0.1.1-pkizzle.2 - 2026-12-28
 
 Fork release of upstream v0.1.0 plus the configurable leader election timings.
 

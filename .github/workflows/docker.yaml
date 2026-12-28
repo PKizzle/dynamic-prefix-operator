@@ -155,8 +155,11 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.REGISTRY }}/${{ steps.image_name.outputs.lowercase }}
+          # metadata-action ignores the semver patterns for a pre-release and drops the "v",
+          # while the chart and the release workflow use the Git tag's name.
           tags: |
             type=ref,event=branch
+            type=raw,value=${{ github.ref_name }},enable=${{ github.ref_type == 'tag' && contains(github.ref_name, '-') }}
             type=semver,pattern=v{{version}}
             type=semver,pattern=v{{major}}.{{minor}}
             type=semver,pattern=v{{major}}
